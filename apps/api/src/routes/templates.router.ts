@@ -4,62 +4,84 @@ import { z } from "zod";
 import {
   DigitalProductDocumentStatusDto,
   DigitalProductDocumentStatusModificationDtoSchema,
-  type DigitalProductDocumentStatusDtoType,
 } from "../lib/dto";
 import { NotFoundError } from "@open-astra/exception/errors";
 import { TemplateModel } from "../models/documents";
-import { resolveNextDocumentStatus } from "../utils/status-transition";
+import {
+  applyEnvironmentUpdates,
+  buildInitialEnvironment,
+  formatDigitalDocument,
+  transitionDocumentStatus,
+} from "../utils/document-helpers";
 
 const CreateTemplateInputSchema = z.object({
-  idShort: z.string().min(1).max(120),
+  idShort: z.string().trim().min(1).max(120),
   description: z.string().max(1000).optional(),
+  submodels: z.array(z.record(z.string(), z.unknown())).optional(),
+  environment: z.record(z.string(), z.unknown()).optional(),
 });
 
+const UpdateTemplateInputSchema = z
+  .object({
+    idShort: z.string().trim().min(1).max(120).optional(),
+    description: z.string().max(1000).optional(),
+    submodels: z.array(z.record(z.string(), z.unknown())).optional(),
+    environment: z.record(z.string(), z.unknown()).optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "At least one field must be provided",
+  });
+
 function formatTemplate(doc: Record<string, any>) {
-  const shell = doc.environment?.assetAdministrationShells?.[0];
-  return {
-    id: String(doc._id),
-    organizationId: doc.organizationId,
-    idShort: shell?.idShort ?? "Template",
-    environment: doc.environment,
-    status: doc.lastStatusChange?.status ?? DigitalProductDocumentStatusDto.Draft,
-    lastStatusChange: doc.lastStatusChange,
-    createdAt: doc.createdAt,
-    updatedAt: doc.updatedAt,
-  };
+  return formatDigitalDocument(doc, "Template");
 }
 
 export function createTemplatesRouter(): Router {
-  const router = Router();
+  const router = Router({ mergeParams: true });
 
-  router.get("/organizations/:orgId/templates", async (req, res) => {
-    const docs = await TemplateModel.find({ organizationId: req.params.orgId })
-      .sort({ createdAt: -1 })
-      .lean();
-    res.json({ result: docs.map(formatTemplate) });
+  router.get("/", async (req, res) => {
+    const { orgId } = req.params as { orgId: string };
+    const statusFilter = typeof req.query.status === "string" ? req.query.status : undefined;
+    const search = typeof req.query.search === "string" ? req.query.search.trim().toLowerCase() : "";
+
+    const filter: Record<string, unknown> = { organizationId: orgId };
+    if (statusFilter) {
+      filter["lastStatusChange.status"] = statusFilter;
+    }
+
+    const docs = await TemplateModel.find(filter).sort({ createdAt: -1 }).lean();
+    const formatted = docs.map(formatTemplate);
+    const result = search
+      ? formatted.filter((item) => item.idShort.toLowerCase().includes(search))
+      : formatted;
+
+    res.json({ result });
   });
 
-  router.post("/organizations/:orgId/templates", async (req, res) => {
-    const input = CreateTemplateInputSchema.parse(req.body);
+  router.get("/:templateId", async (req, res) => {
+    const { orgId, templateId } = req.params as { orgId: string; templateId: string };
+    const doc = await TemplateModel.findOne({ _id: templateId, organizationId: orgId }).lean();
+    if (!doc) {
+      throw new NotFoundError("Template not found");
+    }
+    res.json(formatTemplate(doc));
+  });
+
+  router.post("/", async (req, res) => {
+    const { orgId } = req.params as { orgId: string };
+    const input = CreateTemplateInputSchema.parse(req.body ?? {});
     const now = new Date();
     const templateId = randomUUID();
-    const shellId = randomUUID();
 
     const created = await TemplateModel.create({
       _id: templateId,
-      organizationId: req.params.orgId,
-      environment: {
-        assetAdministrationShells: [
-          {
-            id: shellId,
-            idShort: input.idShort.trim(),
-            modelType: "AssetAdministrationShell",
-            description: input.description ? [{ language: "en", text: input.description }] : [],
-            submodels: [],
-          },
-        ],
-        submodels: [],
-      },
+      organizationId: orgId,
+      environment: buildInitialEnvironment({
+        idShort: input.idShort,
+        description: input.description,
+        submodels: input.submodels,
+        environment: input.environment,
+      }),
       lastStatusChange: {
         status: DigitalProductDocumentStatusDto.Draft,
         changedAt: now,
@@ -72,30 +94,46 @@ export function createTemplatesRouter(): Router {
     res.status(201).json(formatTemplate(created.toObject()));
   });
 
-  router.patch("/organizations/:orgId/templates/:templateId/status", async (req, res) => {
-    const parsed = DigitalProductDocumentStatusModificationDtoSchema.parse(req.body);
-    const doc = await TemplateModel.findOne({
-      _id: req.params.templateId,
-      organizationId: req.params.orgId,
-    });
+  router.patch("/:templateId", async (req, res) => {
+    const { orgId, templateId } = req.params as { orgId: string; templateId: string };
+    const input = UpdateTemplateInputSchema.parse(req.body ?? {});
+    const doc = await TemplateModel.findOne({ _id: templateId, organizationId: orgId });
     if (!doc) {
       throw new NotFoundError("Template not found");
     }
 
-    const nextStatus = resolveNextDocumentStatus(
-      doc.lastStatusChange?.status as DigitalProductDocumentStatusDtoType | undefined,
-      parsed.method,
-    );
-    const now = new Date();
-    doc.lastStatusChange = {
-      status: nextStatus,
-      changedAt: now,
-      changedByUserId: "system",
-    };
-    doc.updatedAt = now;
+    doc.environment = applyEnvironmentUpdates(doc.environment as Record<string, any>, input);
+    doc.markModified("environment");
+    doc.updatedAt = new Date();
     await doc.save();
 
     res.json(formatTemplate(doc.toObject()));
+  });
+
+  router.patch("/:templateId/status", async (req, res) => {
+    const { orgId, templateId } = req.params as { orgId: string; templateId: string };
+    const parsed = DigitalProductDocumentStatusModificationDtoSchema.parse(req.body);
+    const doc = await TemplateModel.findOne({ _id: templateId, organizationId: orgId });
+    if (!doc) {
+      throw new NotFoundError("Template not found");
+    }
+
+    transitionDocumentStatus(doc, parsed.method);
+    await doc.save();
+
+    res.json(formatTemplate(doc.toObject()));
+  });
+
+  router.delete("/:templateId", async (req, res) => {
+    const { orgId, templateId } = req.params as { orgId: string; templateId: string };
+    const deleted = await TemplateModel.findOneAndDelete({
+      _id: templateId,
+      organizationId: orgId,
+    });
+    if (!deleted) {
+      throw new NotFoundError("Template not found");
+    }
+    res.status(204).end();
   });
 
   return router;

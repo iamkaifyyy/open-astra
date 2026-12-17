@@ -2,10 +2,8 @@ import express from "express";
 import cors from "cors";
 import { errorMiddleware } from "./middleware/error.middleware";
 import { createOrganizationsRouter } from "./routes/organizations.router";
-import { createPassportsRouter } from "./routes/passports.router";
-import { createPermalinksRouter } from "./routes/permalinks.router";
+import { createPublicPermalinksRouter } from "./routes/permalinks.router";
 import { createStatusRouter } from "./routes/status.router";
-import { createTemplatesRouter } from "./routes/templates.router";
 
 export interface CreateAppOptions {
   corsOrigin?: string;
@@ -24,11 +22,35 @@ export function createApp({ corsOrigin }: CreateAppOptions = {}) {
 
   app.use(express.json({ limit: "10mb" }));
 
+  const apiInfo = (_req: express.Request, res: express.Response) => {
+    res.json({
+      service: "open-astra-api",
+      version: "v1",
+      endpoints: {
+        status: "/api/v1/status",
+        health: "/api/v1/health",
+        organizations: "/api/v1/organizations",
+        passports: "/api/v1/organizations/:orgId/passports",
+        templates: "/api/v1/organizations/:orgId/templates",
+        permalinks: "/api/v1/organizations/:orgId/permalinks",
+        publicPassport: "/api/v1/p/:permalink",
+      },
+    });
+  };
+
+  app.get("/", apiInfo);
+  app.get("/api/v1", apiInfo);
+
   app.use("/api/v1", createStatusRouter());
-  app.use("/api/v1", createOrganizationsRouter());
-  app.use("/api/v1", createPassportsRouter());
-  app.use("/api/v1", createTemplatesRouter());
-  app.use("/api/v1", createPermalinksRouter());
+  app.use("/api/v1/organizations", createOrganizationsRouter());
+  app.use("/api/v1", createPublicPermalinksRouter());
+
+  app.use((req, res) => {
+    res.status(404).json({
+      error: "NotFound",
+      message: `Route ${req.method} ${req.originalUrl} not found`,
+    });
+  });
 
   app.use(errorMiddleware);
 

@@ -1,3 +1,19 @@
+export const ORG_STORAGE_KEY = "open-astra-org-id";
+
+export function getStoredOrgId(): string {
+  if (typeof window === "undefined") return "";
+  return window.localStorage.getItem(ORG_STORAGE_KEY) || "";
+}
+
+export function setStoredOrgId(orgId: string): void {
+  if (typeof window === "undefined") return;
+  if (orgId) {
+    window.localStorage.setItem(ORG_STORAGE_KEY, orgId);
+  } else {
+    window.localStorage.removeItem(ORG_STORAGE_KEY);
+  }
+}
+
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -30,6 +46,8 @@ export interface OrganizationItem {
   id: string;
   name: string;
   slug: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface PassportItem {
@@ -37,6 +55,9 @@ export interface PassportItem {
   organizationId: string;
   templateId: string | null;
   idShort: string;
+  description?: string;
+  environment?: Record<string, unknown>;
+  editingMode?: string;
   status: string;
   createdAt: string;
   updatedAt: string;
@@ -46,6 +67,8 @@ export interface TemplateItem {
   id: string;
   organizationId: string;
   idShort: string;
+  description?: string;
+  environment?: Record<string, unknown>;
   status: string;
   createdAt: string;
   updatedAt: string;
@@ -59,4 +82,5 @@ export interface PermalinkItem {
   kind: string;
   isOfficial: boolean;
   createdAt: string;
+  updatedAt?: string;
 }

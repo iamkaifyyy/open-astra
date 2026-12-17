@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
-import { apiFetch, type OrganizationItem } from "@/lib/api";
+import { apiFetch, setStoredOrgId, type OrganizationItem } from "@/lib/api";
 
 export default function DashboardOverviewPage() {
   const [orgs, setOrgs] = useState<OrganizationItem[]>([]);
@@ -26,7 +26,7 @@ export default function DashboardOverviewPage() {
         method: "POST",
         body: JSON.stringify({ name: orgName }),
       });
-      window.localStorage.setItem("open-astra-org-id", created.id);
+      setStoredOrgId(created.id);
       setOrgName("");
       await loadOrgs();
       window.location.reload();
@@ -46,13 +46,20 @@ export default function DashboardOverviewPage() {
 
       {error && <div className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-4">
+        <Link
+          href="/dashboard/organizations"
+          className="rounded-xl border border-slate-200 bg-white p-6 hover:border-slate-400"
+        >
+          <h2 className="font-medium text-slate-900">Organizations</h2>
+          <p className="mt-1 text-sm text-slate-600">Switch, rename, or delete workspaces.</p>
+        </Link>
         <Link
           href="/dashboard/passports"
           className="rounded-xl border border-slate-200 bg-white p-6 hover:border-slate-400"
         >
           <h2 className="font-medium text-slate-900">Passports</h2>
-          <p className="mt-1 text-sm text-slate-600">Create, publish, and archive DPPs.</p>
+          <p className="mt-1 text-sm text-slate-600">Create, edit, publish, and archive DPPs.</p>
         </Link>
         <Link
           href="/dashboard/templates"
@@ -66,12 +73,17 @@ export default function DashboardOverviewPage() {
           className="rounded-xl border border-slate-200 bg-white p-6 hover:border-slate-400"
         >
           <h2 className="font-medium text-slate-900">Permalinks</h2>
-          <p className="mt-1 text-sm text-slate-600">Manage public URLs and data carriers.</p>
+          <p className="mt-1 text-sm text-slate-600">Manage public URLs and slugs.</p>
         </Link>
       </div>
 
       <section className="rounded-xl border border-slate-200 bg-white p-6">
-        <h2 className="text-lg font-medium text-slate-900">Organizations ({orgs.length})</h2>
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-medium text-slate-900">Organizations ({orgs.length})</h2>
+          <Link href="/dashboard/organizations" className="text-sm text-slate-600 underline">
+            Manage all
+          </Link>
+        </div>
         <form onSubmit={handleCreateOrg} className="mt-4 flex max-w-md gap-3">
           <input
             type="text"

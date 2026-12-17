@@ -12,34 +12,63 @@ import { PassportModel, PermalinkModel } from "../models/documents";
 const CreatePermalinkInputSchema = z.object({
   passportId: z.string().uuid(),
   slug: PermalinkSlugSchema.nullable().optional(),
+  isOfficial: z.boolean().optional(),
 });
 
-export function createPermalinksRouter(): Router {
-  const router = Router();
-
-  router.get("/organizations/:orgId/permalinks", async (req, res) => {
-    const docs = await PermalinkModel.find({ organizationId: req.params.orgId })
-      .sort({ createdAt: -1 })
-      .lean();
-    res.json({
-      result: docs.map((d) => ({
-        id: String(d._id),
-        passportId: d.passportId,
-        organizationId: d.organizationId,
-        slug: d.slug,
-        kind: d.kind,
-        isOfficial: d.isOfficial,
-        createdAt: d.createdAt,
-        updatedAt: d.updatedAt,
-      })),
-    });
+const UpdatePermalinkInputSchema = z
+  .object({
+    slug: PermalinkSlugSchema.nullable().optional(),
+    isOfficial: z.boolean().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "At least one field must be provided",
   });
 
-  router.post("/organizations/:orgId/permalinks", async (req, res) => {
+function formatPermalink(doc: Record<string, any>) {
+  return {
+    id: String(doc._id),
+    passportId: doc.passportId,
+    organizationId: doc.organizationId,
+    slug: doc.slug,
+    kind: doc.kind,
+    isOfficial: doc.isOfficial,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  };
+}
+
+/** Organization-scoped CRUD routes mounted at `/api/v1/organizations/:orgId/permalinks`. */
+export function createPermalinksRouter(): Router {
+  const router = Router({ mergeParams: true });
+
+  router.get("/", async (req, res) => {
+    const { orgId } = req.params as { orgId: string };
+    const passportId = typeof req.query.passportId === "string" ? req.query.passportId : undefined;
+
+    const filter: Record<string, unknown> = { organizationId: orgId };
+    if (passportId) {
+      filter.passportId = passportId;
+    }
+
+    const docs = await PermalinkModel.find(filter).sort({ createdAt: -1 }).lean();
+    res.json({ result: docs.map(formatPermalink) });
+  });
+
+  router.get("/:permalinkId", async (req, res) => {
+    const { orgId, permalinkId } = req.params as { orgId: string; permalinkId: string };
+    const doc = await PermalinkModel.findOne({ _id: permalinkId, organizationId: orgId }).lean();
+    if (!doc) {
+      throw new NotFoundError("Permalink not found");
+    }
+    res.json(formatPermalink(doc));
+  });
+
+  router.post("/", async (req, res) => {
+    const { orgId } = req.params as { orgId: string };
     const input = CreatePermalinkInputSchema.parse(req.body);
     const passport = await PassportModel.findOne({
       _id: input.passportId,
-      organizationId: req.params.orgId,
+      organizationId: orgId,
     }).lean();
     if (!passport) {
       throw new NotFoundError("Passport not found");
@@ -54,30 +83,84 @@ export function createPermalinksRouter(): Router {
 
     const now = new Date();
     const id = randomUUID();
+    if (input.isOfficial) {
+      await PermalinkModel.updateMany(
+        { passportId: input.passportId, organizationId: orgId, isOfficial: true },
+        { $set: { isOfficial: false, updatedAt: now } },
+      );
+    }
+
     const created = await PermalinkModel.create({
       _id: id,
       passportId: input.passportId,
-      organizationId: req.params.orgId,
+      organizationId: orgId,
       slug: input.slug ?? null,
       kind: PermalinkKind.OPEN_ASTRA,
-      isOfficial: false,
+      isOfficial: Boolean(input.isOfficial),
       createdAt: now,
       updatedAt: now,
     });
 
-    res.status(201).json({
-      id: String(created._id),
-      passportId: created.passportId,
-      organizationId: created.organizationId,
-      slug: created.slug,
-      kind: created.kind,
-      isOfficial: created.isOfficial,
-      createdAt: created.createdAt,
-      updatedAt: created.updatedAt,
-    });
+    res.status(201).json(formatPermalink(created.toObject()));
   });
 
-  /** Public resolver for `/p/[permalink]`. */
+  router.patch("/:permalinkId", async (req, res) => {
+    const { orgId, permalinkId } = req.params as { orgId: string; permalinkId: string };
+    const input = UpdatePermalinkInputSchema.parse(req.body ?? {});
+    const doc = await PermalinkModel.findOne({ _id: permalinkId, organizationId: orgId });
+    if (!doc) {
+      throw new NotFoundError("Permalink not found");
+    }
+
+    if (input.slug !== undefined) {
+      if (input.slug !== null) {
+        const conflict = await PermalinkModel.findOne({
+          slug: input.slug,
+          _id: { $ne: permalinkId },
+        }).lean();
+        if (conflict) {
+          throw new ConflictError(`Slug "${input.slug}" is already in use`);
+        }
+      }
+      doc.slug = input.slug;
+    }
+
+    const now = new Date();
+    if (input.isOfficial === true && doc.passportId) {
+      await PermalinkModel.updateMany(
+        { passportId: doc.passportId, organizationId: orgId, _id: { $ne: permalinkId } },
+        { $set: { isOfficial: false, updatedAt: now } },
+      );
+      doc.isOfficial = true;
+    } else if (input.isOfficial === false) {
+      doc.isOfficial = false;
+    }
+
+    doc.updatedAt = now;
+    await doc.save();
+
+    res.json(formatPermalink(doc.toObject()));
+  });
+
+  router.delete("/:permalinkId", async (req, res) => {
+    const { orgId, permalinkId } = req.params as { orgId: string; permalinkId: string };
+    const deleted = await PermalinkModel.findOneAndDelete({
+      _id: permalinkId,
+      organizationId: orgId,
+    });
+    if (!deleted) {
+      throw new NotFoundError("Permalink not found");
+    }
+    res.status(204).end();
+  });
+
+  return router;
+}
+
+/** Public resolver routes mounted at `/api/v1` for `/p/:permalink`. */
+export function createPublicPermalinksRouter(): Router {
+  const router = Router();
+
   router.get("/p/:permalink", async (req, res) => {
     const ref = req.params.permalink;
     const permalink = await PermalinkModel.findOne({
