@@ -1,0 +1,36 @@
+{
+  "name": "@open-astra/api",
+  "version": "7.13.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --packages=external --alias:@open-astra/dto=../../packages/dto/src/index.ts --alias:@open-astra/env/schema=../../packages/env/src/env.ts --alias:@open-astra/exception/errors=../../packages/exception/src/domain.errors.ts --alias:@open-astra/exception/service-exceptions=../../packages/exception/src/service.exceptions.ts --outfile=dist/index.js",
+    "check-ts": "tsc --noEmit",
+    "start": "node dist/index.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@open-astra/dto": "*",
+    "@open-astra/env": "*",
+    "@open-astra/exception": "*",
+    "@open-astra/permission": "*",
+    "cors": "^2.8.5",
+    "express": "^5.3.0",
+    "mongodb": "~7.2",
+    "mongoose": "^9.7.0",
+    "nodemailer": "^10.6.6",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "@types/nodemailer": "^8.0.2",
+    "@types/supertest": "^6.0.3",
+    "supertest": "^7.2.2",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.3",
+    "vitest": "^4.1.12"
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "name": "@open-astra/api-client",
+  "version": "7.13.1",
+  "description": "A client for my API",
+  "keywords": [],
+  "homepage": "https://github.com/iamkaifyyy/open-astra#readme",
+  "bugs": {
+    "url": "https://github.com/iamkaifyyy/open-astra/issues"
+  },
+  "license": "ISC",
+  "author": "open-astra",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/iamkaifyyy/open-astra.git",
+    "directory": "packages/api-client"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc && rollup -c",
+    "test": "vitest run",
+    "check-ts": "tsc --noEmit",
+    "run-before-versions": "npm run build && npm run test",
+    "prepatch": "npm run run-before-versions",
+    "patch": "git fetch --tags && npm version patch && git push --follow-tags",
+    "preminor": "npm run run-before-versions",
+    "minor": "git fetch --tags && npm version minor && git push --follow-tags",
+    "premajor": "npm run run-before-versions",
+    "major": "git fetch --tags && npm version major && git push --follow-tags",
+    "dev": "tsc --watch",
+    "test:cov": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@open-astra/dto": "*",
+    "axios": "^1.21.1"
+  },
+  "devDependencies": {
+    "@open-astra/testing": "*",
+    "@rollup/plugin-typescript": "^12.3.1",
+    "@types/node": "^26.6.11",
+    "msw": "^3.0.10",
+    "rollup": "^4.69.3",
+    "rollup-plugin-dts": "^6.5.1",
+    "tslib": "^2.9.1",
+    "typescript": "~6.0.3"
+  }
+}

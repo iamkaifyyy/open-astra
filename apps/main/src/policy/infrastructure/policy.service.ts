@@ -1,0 +1,152 @@
+import { forwardRef, Inject, Injectable } from "@nestjs/common";
+import { PolicyKeyList, type PolicyKey } from "@open-astra/dto";
+import { EnvService } from "@open-astra/env";
+import { ValueError } from "@open-astra/exception";
+import { Limit } from "../domain/limit";
+import { PolicyDefinitions, PolicyQuotaRule } from "../domain/policy-rules";
+import { Quota } from "../domain/quota";
+import { LimitEvaluatorService } from "./limit-evaluator.service";
+import { LimitRepository } from "./limit.repository";
+import { QuotaRepository } from "./quota.repository";
+
+interface PolicyRuleUtilization {
+  key: string;
+  used: number;
+  limit: number;
+  reset?: Date;
+}
+
+export interface LimitAndValue {
+  limit: number;
+  used: number;
+  reset?: Date;
+}
+
+@Injectable()
+export class PolicyService {
+  private readonly envService: EnvService;
+  private readonly limitEvaluatorService: LimitEvaluatorService;
+
+  constructor(
+    private readonly limitRepository: LimitRepository,
+    private readonly quotaRepository: QuotaRepository,
+    envService: EnvService,
+    @Inject(forwardRef(() => LimitEvaluatorService))
+    limitEvaluatorService: LimitEvaluatorService,
+  ) {
+    this.envService = envService;
+    this.limitEvaluatorService = limitEvaluatorService;
+  }
+
+  async isLimitReached(orgaId: string, key: PolicyKey): Promise<LimitAndValue> {
+    let limit = await this.limitRepository.findOneByOrganizationIdAndKey(orgaId, key);
+    if (!limit) {
+      limit = await this.limitRepository.update(this.createDefaultLimit(orgaId, key));
+    }
+
+    const used = await this.limitEvaluatorService.getCurrent(orgaId, key);
+
+    return {
+      limit: limit.getLimit(),
+      used,
+    };
+  }
+
+  async getQuota(organizationId: string, key: PolicyKey): Promise<Quota | undefined> {
+    this.getQuotaRule(key);
+
+    const quota = await this.quotaRepository.findOneByOrganizationIdAndKey(organizationId, key);
+    if (!quota) {
+      return undefined;
+    }
+
+    const now = new Date();
+    if (quota.needsReset(now)) {
+      quota.reset();
+      return await this.quotaRepository.update(quota);
+    }
+
+    return quota;
+  }
+
+  async isQuotaExceeded(orgaId: string, key: PolicyKey): Promise<LimitAndValue> {
+    let quota = await this.getQuota(orgaId, key);
+    if (!quota) {
+      quota = await this.quotaRepository.update(this.createDefaultQuota(orgaId, key));
+    }
+
+    return {
+      limit: quota.getLimit(),
+      used: quota.getCount(),
+      reset: quota.getNextReset(),
+    };
+  }
+
+  createDefaultLimit(organizationId: string, key: PolicyKey): Limit {
+    return Limit.create({
+      key,
+      organizationId,
+      limit: this.getDefaultLimit(key),
+    });
+  }
+
+  createDefaultQuota(organizationId: string, key: PolicyKey): Quota {
+    return Quota.create({
+      key,
+      organizationId,
+      limit: this.getDefaultLimit(key),
+      period: this.getQuotaRule(key).period,
+    });
+  }
+
+  private getDefaultLimit(key: PolicyKey): number {
+    const rule = PolicyDefinitions[key];
+
+    return this.envService.get(rule.defaultlimit);
+  }
+
+  private getQuotaRule(key: PolicyKey): PolicyQuotaRule {
+    const rule = PolicyDefinitions[key];
+
+    if (rule.type !== "quota") {
+      throw new ValueError(`Policy ${PolicyKeyList[key]} is not a quota rule`);
+    }
+
+    return rule as PolicyQuotaRule;
+  }
+
+  async enforce(organizationId: string, keys: PolicyKey[]): Promise<PolicyRuleUtilization | null> {
+    let result: PolicyRuleUtilization | null = null;
+
+    for (const key of keys) {
+      const rule = PolicyDefinitions[key];
+
+      let limitAndValue: LimitAndValue;
+      if (rule.type === "limit") {
+        limitAndValue = await this.isLimitReached(organizationId, key);
+      } else {
+        limitAndValue = await this.isQuotaExceeded(organizationId, key);
+      }
+
+      if (limitAndValue.limit !== 0 && limitAndValue.used >= limitAndValue.limit) {
+        result = {
+          key: PolicyKeyList[key],
+          ...limitAndValue,
+        };
+      }
+    }
+
+    return result;
+  }
+
+  async incrementQuota(organizationId: string, key: PolicyKey, amount: number = 1): Promise<Quota> {
+    let quota = await this.getQuota(organizationId, key);
+    if (!quota) {
+      quota = this.createDefaultQuota(organizationId, key);
+      await this.quotaRepository.update(quota);
+    }
+
+    quota.increment(amount);
+    return await this.quotaRepository.update(quota);
+  }
+}

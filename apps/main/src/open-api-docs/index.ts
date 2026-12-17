@@ -1,0 +1,86 @@
+import type { INestApplication } from "@nestjs/common";
+import { OpenAPIObject, SwaggerModule } from "@nestjs/swagger";
+import { createDocument } from "zod-openapi";
+import { digitalProductDocumentPaths } from "./digital-product-document.paths";
+import { brandingPaths } from "./branding.path";
+import { apiKeyPaths } from "./api-key.paths";
+import { userPaths } from "./user.paths";
+import { organizationsPaths } from "./organization.paths";
+import { presentationConfigurationPaths } from "./presentation-configuration.paths";
+import { permalinkPaths } from "./permalink.paths";
+import { bulkImportPaths } from "./bulk-import.paths";
+import { uniqueProductIdentifierPaths } from "./unique-product-identifier.paths";
+import { policyPaths } from "./policy.paths";
+import { guestAccessPaths } from "./guest-access.paths";
+import { LatestApiVersionWithPrefixDto } from "@open-astra/dto";
+
+const document = createDocument({
+  openapi: "3.1.0",
+  info: {
+    title: "open-astra API",
+    version: LatestApiVersionWithPrefixDto,
+  },
+  servers: [
+    {
+      url: `https://cloud.open-astra.de/api/${LatestApiVersionWithPrefixDto}`,
+      description: "Production server",
+    },
+    {
+      url: `https://demo.open-astra.de/api/${LatestApiVersionWithPrefixDto}`,
+      description: "Test server",
+    },
+    {
+      url: `http://localhost:3000/api/${LatestApiVersionWithPrefixDto}`,
+      description: "Local development server",
+    },
+  ],
+  paths: {
+    ...digitalProductDocumentPaths,
+    ...brandingPaths,
+    ...userPaths,
+    ...apiKeyPaths,
+    ...organizationsPaths,
+    ...presentationConfigurationPaths,
+    ...permalinkPaths,
+    ...bulkImportPaths,
+    ...uniqueProductIdentifierPaths,
+    ...policyPaths,
+    ...guestAccessPaths,
+  },
+  components: {
+    parameters: {
+      OrganizationIdHeader: {
+        name: "x-open-astra-organization-id",
+        in: "header",
+        required: true,
+        schema: {
+          type: "string",
+        },
+        example: "690cf22459cdae7ce188c1f8",
+        description: "Organization identifier",
+      },
+    },
+    securitySchemes: {
+      apiKeyAuth: {
+        type: "apiKey",
+        in: "header",
+        name: "x-api-key",
+        description: "API Key passed in the x-api-key header",
+      },
+      sessionAuth: {
+        type: "apiKey",
+        in: "cookie",
+        name: "better-auth.session_token",
+        description: "Browser session cookie issued by better-auth",
+      },
+    },
+  },
+});
+
+export function buildOpenApiDocumentation(): OpenAPIObject {
+  return JSON.parse(JSON.stringify(document)) as unknown as OpenAPIObject;
+}
+
+export function addSwaggerToApp(app: INestApplication, openApiDoc: OpenAPIObject) {
+  SwaggerModule.setup("api", app, openApiDoc, { jsonDocumentUrl: "api.json" });
+}

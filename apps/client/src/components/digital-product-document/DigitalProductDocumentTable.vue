@@ -1,0 +1,103 @@
+<script lang="ts" setup>
+import { type DigitalProductDocumentDto } from "@open-astra/dto";
+import type { Page } from "../../composables/pagination.ts";
+import dayjs from "dayjs";
+import utc from "dayjs/plugin/utc";
+import { useI18n } from "vue-i18n";
+import { useRoute, useRouter } from "vue-router";
+import { useAasUtils } from "../../composables/aas-utils.ts";
+import TablePagination from "../pagination/TablePagination.vue";
+
+const props = defineProps<{
+  title: string;
+  items: DigitalProductDocumentDto[];
+  loading: boolean;
+  currentPage: Page;
+  hasPrevious: boolean;
+  hasNext: boolean;
+  totalCount?: number | null;
+}>();
+const route = useRoute();
+const router = useRouter();
+
+const emits = defineEmits<{
+  (e: "create"): Promise<void>;
+  (e: "nextPage"): Promise<void>;
+  (e: "previousPage"): Promise<void>;
+  (e: "resetCursor"): Promise<void>;
+}>();
+
+dayjs.extend(utc);
+
+const { t } = useI18n();
+const { parseDisplayNameFromEnvironment } = useAasUtils();
+
+async function goToItem(item: DigitalProductDocumentDto) {
+  await router.push(`${route.path}/${item.id}`);
+}
+</script>
+
+<template>
+  <DataTable
+    :value="props.items"
+    :loading="props.loading"
+    table-style="min-width: 50rem"
+    paginator
+    :rows="10"
+    :rows-per-page-options="[10]"
+  >
+    <template #header>
+      <div class="flex flex-col gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xl font-bold">{{ props.title }}</span>
+          <div class="flex items-center gap-2">
+            <slot name="headerActions">
+              <Button :label="t('common.add')" @click="emits('create')" />
+            </slot>
+          </div>
+        </div>
+        <slot name="filters" />
+      </div>
+    </template>
+    <Column field="environment" header="Name">
+      <template #body="slotProps">
+        <p>
+          {{ parseDisplayNameFromEnvironment(slotProps.data.environment) }}
+        </p>
+      </template>
+    </Column>
+    <Column field="id" :header="t('common.id')" />
+    <Column :header="t('templates.createdAt')">
+      <template #body="slotProps">
+        <p>
+          {{ dayjs(slotProps.data.createdAt).format("LLL") }}
+        </p>
+      </template>
+    </Column>
+    <Column :header="t('templates.updatedAt')">
+      <template #body="slotProps">
+        <p>
+          {{ dayjs(slotProps.data.updatedAt).format("LLL") }}
+        </p>
+      </template>
+    </Column>
+    <Column>
+      <template #body="{ data }">
+        <div class="flex w-full justify-end gap-2">
+          <slot name="actions" :item="data" :goToItem="goToItem" />
+        </div>
+      </template>
+    </Column>
+    <template #paginatorcontainer>
+      <TablePagination
+        :current-page="props.currentPage"
+        :has-previous="props.hasPrevious"
+        :has-next="props.hasNext"
+        :total-count="props.totalCount"
+        @reset-cursor="emits('resetCursor')"
+        @previous-page="emits('previousPage')"
+        @next-page="emits('nextPage')"
+      />
+    </template>
+  </DataTable>
+</template>

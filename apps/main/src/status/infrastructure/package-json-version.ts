@@ -1,0 +1,61 @@
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import process from "node:process";
+import { APP_ROOT } from "../../app-root";
+
+/**
+ * Walks up from `startDir` and returns the `version` of the nearest
+ * `package.json` that declares one. A `package.json` without a version — such
+ * as the workspace root — is skipped rather than treated as a match.
+ */
+export function findPackageVersion(startDir: string): string | undefined {
+  let directory = startDir;
+  for (;;) {
+    const candidate = join(directory, "package.json");
+    if (existsSync(candidate)) {
+      try {
+        const parsed = JSON.parse(readFileSync(candidate, "utf8")) as { version?: unknown };
+        if (typeof parsed.version === "string" && parsed.version.length > 0) {
+          return parsed.version;
+        }
+      } catch {
+        // Unreadable or malformed package.json: keep walking up rather than
+        // failing — the version is non-critical information.
+      }
+    }
+    const parent = dirname(directory);
+    if (parent === directory) {
+      return undefined;
+    }
+    directory = parent;
+  }
+}
+
+/**
+ * Where to start looking, most precise first. `APP_ROOT` is the bundle (or
+ * source) directory; the entrypoint and the working directory are fallbacks.
+ */
+function startDirectories(): string[] {
+  const directories: string[] = [APP_ROOT];
+  const entrypoint = process.env.OPEN_ASTRA_BACKEND_MAIN;
+  if (entrypoint) {
+    directories.push(dirname(entrypoint));
+  }
+  directories.push(process.cwd());
+  return directories;
+}
+
+let cached: { version: string | undefined } | undefined;
+
+/**
+ * The version of the package this build was made from. Cached because it cannot
+ * change while the process is running.
+ */
+export function readBundledPackageVersion(): string | undefined {
+  cached ??= {
+    version: startDirectories()
+      .map((directory) => findPackageVersion(directory))
+      .find((version) => version !== undefined),
+  };
+  return cached.version;
+}
