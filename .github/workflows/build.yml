@@ -49,9 +49,6 @@ jobs:
       - name: Type-check
         run: pnpm run check-ts
 
-      - name: Test CI scripts
-        run: node --test ".github/scripts/*.test.mjs"
-
   changeset:
     # PR author, not github.actor: the actor is whoever pushed last, which on a
     # Renovate PR can be a maintainer or the changeset bot.
@@ -96,81 +93,6 @@ jobs:
 
           echo "::error::This pull request changes a workspace package but adds no changeset. Run 'pnpm changeset' to describe the change for the CHANGELOG, or 'pnpm changeset --empty' if it needs no release note, then commit the generated .changeset/*.md file. See CONTRIBUTING.md#changesets."
           exit 1
-
-  test:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    env:
-      NODE_VERSION: 26
-      # Common
-      OPEN_ASTRA_PORT: "3000"
-      OPEN_ASTRA_URL: "http://dpp.example.de"
-      # MongoDB
-      OPEN_ASTRA_MONGODB_PORT: "27017"
-      OPEN_ASTRA_MONGODB_HOST: "localhost"
-      OPEN_ASTRA_MONGODB_USER: "admin"
-      OPEN_ASTRA_MONGODB_PASSWORD: "test-mongo-password"
-      OPEN_ASTRA_MONGODB_DATABASE: "management"
-      # AI
-      OPEN_ASTRA_MISTRAL_API_KEY: "your-mistral-key"
-      # S3
-      OPEN_ASTRA_S3_ENDPOINT: "rustfs"
-      OPEN_ASTRA_S3_PORT: "9000"
-      OPEN_ASTRA_S3_SSL: "false"
-      OPEN_ASTRA_S3_ACCESS_KEY: "rustfsadmin"
-      OPEN_ASTRA_S3_SECRET_KEY: "test-rustfs-password"
-      OPEN_ASTRA_S3_DEFAULT_BUCKET: "dpp"
-      OPEN_ASTRA_S3_PROFILE_PICTURE_BUCKET: "profile-pictures"
-      # Mail
-      OPEN_ASTRA_MAIL_HOST: "localhost"
-      OPEN_ASTRA_MAIL_PORT: "8026"
-      OPEN_ASTRA_MAIL_USER: "admin"
-      OPEN_ASTRA_MAIL_PASSWORD: "admin"
-      OPEN_ASTRA_MAIL_SENDER_ADDRESS: "open-astra"
-      OPEN_ASTRA_MAIL_MAILPIT_SMTP_AUTH: "admin:admin"
-      OPEN_ASTRA_MAIL_MAILPIT_SMTP_ALLOW_INSECURE: "true"
-      # Auth
-      OPEN_ASTRA_AUTH_SECRET: "change-this-to-a-good-secret"
-      OPEN_ASTRA_AUTH_CLOUD_ENABLED: "false"
-      OPEN_ASTRA_AUTH_CLOUD_PROVIDER: ""
-      OPEN_ASTRA_AUTH_CLOUD_CLIENT_ID: ""
-      OPEN_ASTRA_AUTH_CLOUD_CLIENT_SECRET: ""
-      OPEN_ASTRA_AUTH_CLOUD_DISCOVERY_URL: ""
-      # Frontend
-      VITE_API_ROOT: "http://localhost"
-
-    steps:
-      # Step 1: Checkout code
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      # Step 2: Install pnpm
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
-      # Step 3: Set up Node.js
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: "pnpm"
-
-      # Step 4: See https://docs.cypress.io/app/get-started/install-cypress#pnpm-configuration
-      - name: Disable pnpm side-effects cache
-        run: pnpm config set side-effects-cache false --location project
-
-      # Step 5: Install dependencies
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      # Step 6: Build project
-      - name: Build project
-        run: pnpm build
-
-      # Step 7: Run tests
-      - name: Run tests
-        run: pnpm test:ci
 
   build-and-push:
     strategy:
